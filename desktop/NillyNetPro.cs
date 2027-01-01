@@ -38,8 +38,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("NillyNet Pro")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Nilly graphics (Sotiris Christos) — https://nillygraphics.com/")]
 [assembly: AssemblyTrademark("Nilly graphics / Nillygraphics — Sotiris Christos")]
-[assembly: AssemblyVersion("1.3.5.0")]
-[assembly: AssemblyFileVersion("1.3.5.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
 
 namespace NillyNetPro
 {
@@ -1951,12 +1951,12 @@ namespace NillyNetPro
 
         private static string HttpGetText(string url, int timeoutMs)
         {
-            try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072 | System.Net.SecurityProtocolType.Tls12; } catch { }
+            try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)12288 | System.Net.SecurityProtocolType.Tls12; } catch { System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12; }
             System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
             req.UserAgent = "NillySuite-Updater/1.0 (https://nillygraphics.com/)";
             req.Accept = "application/vnd.github+json, application/json";
             req.AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate;
-            req.Timeout = timeoutMs;
+            req.UseDefaultCredentials = false; req.AllowAutoRedirect = false; req.Timeout = timeoutMs;
             req.ReadWriteTimeout = timeoutMs;
             using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
             using (System.IO.Stream st = resp.GetResponseStream())
@@ -2038,10 +2038,10 @@ namespace NillyNetPro
             string zipFile = System.IO.Path.Combine(tmpDir, "pkg.zip");
 
             if (onStatus != null) onStatus("Λήψη " + tag + "...");
-            try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072 | System.Net.SecurityProtocolType.Tls12; } catch { }
+            try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)12288 | System.Net.SecurityProtocolType.Tls12; } catch { System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12; }
             System.Net.HttpWebRequest dreq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(expectedUrl);
             dreq.UserAgent = "NillySuite-Updater/1.0 (https://nillygraphics.com/)";
-            dreq.Timeout = 20000;
+            dreq.UseDefaultCredentials = false; dreq.Timeout = 20000;
             dreq.ReadWriteTimeout = 30000;
             using (System.Net.HttpWebResponse dresp = (System.Net.HttpWebResponse)dreq.GetResponse())
             using (System.IO.Stream src = dresp.GetResponseStream())
