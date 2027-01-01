@@ -8,11 +8,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $exePath = Join-Path $root 'NillyNetPro.exe'
 $icoPath = Join-Path $root 'NillyNetPro.ico'
-$srcPath = Join-Path $root 'desktop\NillyNetPro.cs'
 
 Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
 
-$needBuild = (-not (Test-Path $exePath)) -or ((Test-Path $srcPath) -and ((Get-Item $srcPath).LastWriteTimeUtc -gt (Get-Item $exePath).LastWriteTimeUtc))
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'desktop') -Filter '*.cs' -File)
+$needBuild = (-not (Test-Path $exePath)) -or (@($sources | Where-Object { $_.LastWriteTimeUtc -gt (Get-Item $exePath).LastWriteTimeUtc }).Count -gt 0)
 if ($needBuild) {
     $fxDir = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
     if (-not (Test-Path "$fxDir\csc.exe")) { $fxDir = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319' }
@@ -20,10 +20,10 @@ if ($needBuild) {
     if (-not (Test-Path $csc)) { throw 'Δεν βρέθηκε ο .NET Framework 4.x C# compiler (csc.exe).' }
     $cscArgs = @(
         '/noconfig', '/nologo', '/target:winexe', '/optimize+', '/utf8output', '/platform:anycpu', "/out:$exePath",
-        '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll'
+        '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll'
     )
-    if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
-    $cscArgs += $srcPath
+    if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath", "/resource:$icoPath,NillyNetPro.ico" }
+    $cscArgs += @($sources | ForEach-Object { $_.FullName })
     & $csc @cscArgs
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exePath)) { throw "Αποτυχία μεταγλώττισης NillyNetPro.exe (exit $LASTEXITCODE)" }
     Write-Host ("  OK -> NillyNetPro.exe " + [math]::Round((Get-Item $exePath).Length / 1KB, 1) + " KB") -ForegroundColor Green

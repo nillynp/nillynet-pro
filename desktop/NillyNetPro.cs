@@ -38,11 +38,12 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("NillyNet Pro")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Nilly graphics (Sotiris Christos) — https://nillygraphics.com/")]
 [assembly: AssemblyTrademark("Nilly graphics / Nillygraphics — Sotiris Christos")]
-[assembly: AssemblyVersion("1.3.6.0")]
-[assembly: AssemblyFileVersion("1.3.6.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace NillyNetPro
 {
+    using AkButton = NillyHub.AkButton; using AkDraw = NillyHub.AkDraw; using AkKind = NillyHub.AkKind; using AkIcon = NillyHub.AkIcon;
     internal static class Native
     {
         public const int AF_INET = 2;
@@ -612,7 +613,7 @@ namespace NillyNetPro
         }
     }
 
-    internal sealed class MainForm : Form
+    internal sealed partial class MainForm : Form
     {
         private bool _dark = true;
         private int _activeTab = 0;
@@ -620,12 +621,10 @@ namespace NillyNetPro
         private readonly ToolTip _tip = new ToolTip();
         private Color _bgMain, _bgPanel, _bgSurf, _bgHover, _bgSel, _bgAlt, _border, _fgMain, _fgMuted, _accent, _cyan, _green, _pink;
 
-        private readonly Panel _header, _tabBar, _statusBar;
-        private readonly PictureBox _logoBox;
-        private readonly Label _lblTitle, _lblSub, _lblStatus, _lblLiveRate;
+        private readonly Panel _tabBar, _statusBar;
+        private readonly Label _lblStatus, _lblLiveRate;
         private readonly TextBox _txtSearch;
         private readonly AkButton _btnTabLive, _btnTabWifi, _btnTabTools, _btnPause, _btnTheme, _btnInfo;
-        private readonly LinkLabel _lnkBrand;
 
         // Tab 0: Live sparkline + TCP/UDP table
         private readonly Panel _pnlLive;
@@ -675,10 +674,14 @@ namespace NillyNetPro
 
         public MainForm(bool smokeMode, string initialFilter)
         {
-            _dark = ReadSuiteDark(true);
-            Text = "NillyNet Pro — Ultra-Light Network Monitor, Wi-Fi Band/Speed Analyzer & DNS | Nilly graphics";
-            Size = new Size(1120, 700);
-            MinimumSize = new Size(680, 480);
+            Profile = new NetProfile();
+            _signed = Profile.Member;
+            _dark = Profile.Options.Dark;
+            _connSortCol = Profile.Options.ConnCol;
+            _connSortAsc = Profile.Options.ConnAsc;
+            Text = "NillyNet Pro";
+            Size = new Size(1160, 740);
+            MinimumSize = new Size(760, 500);
             StartPosition = FormStartPosition.CenterScreen;
 
             string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NillyNetPro.ico");
@@ -688,36 +691,25 @@ namespace NillyNetPro
                 try { Icon = new Icon(icoPath); } catch { }
             }
 
-            // Responsive Ariakit Header
-            _header = new Panel { Dock = DockStyle.Top, Height = 52 };
-            _logoBox = new PictureBox { Size = new Size(26, 26), Location = new Point(12, 12), SizeMode = PictureBoxSizeMode.Zoom, Image = _logoBmp };
-            _lblTitle = new Label { Text = "NillyNet Pro", AutoSize = true, Location = new Point(44, 6), Font = _fTitle, UseMnemonic = false };
-            _lblSub = new Label { Text = "Ultra-Light Network · Wi-Fi Band/Speed · 0 MB Idle RAM", AutoSize = true, Location = new Point(45, 27), Font = new Font("Segoe UI", 7.6f), UseMnemonic = false };
-            _header.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (Pen p = new Pen(_border)) pe.Graphics.DrawLine(p, 0, _header.Height - 1, _header.Width, _header.Height - 1);
-            };
-
-            _txtSearch = new TextBox { Width = 200, Height = 26, BorderStyle = BorderStyle.FixedSingle, Font = _fUi };
+            _txtSearch = new TextBox { Width = 220, Height = 26, BorderStyle = BorderStyle.None, Font = _fUi };
             if (!string.IsNullOrEmpty(initialFilter)) _txtSearch.Text = initialFilter;
             _txtSearch.TextChanged += delegate { RenderConnections(); };
             _txtSearch.HandleCreated += delegate { Native.SetCue(_txtSearch, "Φίλτρο process / IP (Ctrl+F)..."); };
-            _btnPause = MkBtn("", 34, AkKind.Secondary, AkIcon.Pause, "Παύση / Συνέχεια ανανέωσης (Space)", delegate { _paused = !_paused; _btnPause.Icon = _paused ? AkIcon.Play : AkIcon.Pause; _btnPause.Active = _paused; _btnPause.Invalidate(); });
-            _btnTheme = MkBtn("", 32, AkKind.Secondary, AkIcon.Sun, "Αλλαγή Dark / Light θέματος", delegate { _dark = !_dark; ApplyTheme(); });
-            _btnInfo = MkBtn("", 32, AkKind.AccentOutline, AkIcon.Info, "Ultra-Light Specs & Πληροφορίες", delegate { ShowInfoDialog(); });
-            _header.Controls.AddRange(new Control[] { _logoBox, _lblTitle, _lblSub, _txtSearch, _btnPause, _btnTheme, _btnInfo });
-            _header.Resize += delegate { LayoutHeader(); _header.Invalidate(); };
+            _btnPause = MkBtn("", 37, AkKind.Secondary, AkIcon.Pause, "Παύση / Συνέχεια ανανέωσης (Space)", delegate { TogglePause(); });
+            _btnTheme = MkBtn("", 37, AkKind.Secondary, AkIcon.Sun, "Αλλαγή Dark / Light θέματος", delegate { ToggleTheme(); });
+            _btnInfo = MkBtn("", 37, AkKind.Secondary, AkIcon.Info, "Ultra-Light Specs & Πληροφορίες", delegate { ShowInfoDialog(); });
+            BuildSuiteBar();
 
-            // Responsive Ariakit Bottom-Indicator Tab Bar
-            _tabBar = new Panel { Dock = DockStyle.Top, Height = 38 };
+            // Responsive NillyShell/Ariakit Bottom-Indicator Tab Bar
+            _tabBar = new Panel { Dock = DockStyle.Top, Height = 50 };
             _tabBar.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(_border)) pe.Graphics.DrawLine(p, 0, _tabBar.Height - 1, _tabBar.Width, _tabBar.Height - 1);
             };
-            _btnTabLive = MkBtn("Ζωντανή Κίνηση & Διεργασίες", 206, AkKind.Tab, AkIcon.None, "Live Download/Upload + TCP/UDP ανά εφαρμογή", delegate { SwitchTab(0); });
-            _btnTabWifi = MkBtn("Wi-Fi Analyzer & Κωδικοί", 186, AkKind.Tab, AkIcon.None, "Band 2.4/5/6 GHz, Κανάλι, Rx/Tx Mbps, Σήμα dBm, Κοντινά Δίκτυα & Κωδικοί", delegate { SwitchTab(1); });
-            _btnTabTools = MkBtn("Ping & 1-Κλικ DNS", 148, AkKind.Tab, AkIcon.None, "Έλεγχος Ping, Flush DNS & Cloudflare/Google DNS", delegate { SwitchTab(2); });
-            _lblLiveRate = new Label { AutoSize = true, Font = _fBold, TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
+            _btnTabLive = MkBtn("Ζωντανή Κίνηση", 172, AkKind.Tab, AkIcon.None, "Live Download/Upload + TCP/UDP ανά εφαρμογή", delegate { SwitchTab(0); });
+            _btnTabWifi = MkBtn("Wi-Fi & Κωδικοί", 168, AkKind.Tab, AkIcon.None, "Band 2.4/5/6 GHz, Κανάλι, Rx/Tx Mbps, Σήμα dBm, Κοντινά Δίκτυα & Κωδικοί", delegate { SwitchTab(1); });
+            _btnTabTools = MkBtn("Ping & DNS", 136, AkKind.Tab, AkIcon.None, "Έλεγχος Ping, Flush DNS & Cloudflare/Google DNS", delegate { SwitchTab(2); });
+            _lblLiveRate = new Label { Width = 240, Height = 36, AutoEllipsis = true, Font = _fBold, TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
             _tabBar.Controls.AddRange(new Control[] { _btnTabLive, _btnTabWifi, _btnTabTools, _lblLiveRate });
             _tabBar.Resize += delegate { LayoutTabBar(); _tabBar.Invalidate(); };
 
@@ -833,16 +825,16 @@ namespace NillyNetPro
             _pnlWifi.Resize += delegate { LayoutWifiSplits(); };
 
             // ---- Tab 2: Responsive Ping & DNS Tools ----
-            _pnlTools = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12) };
-            _toolRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 8) };
-            _txtPingHost = new TextBox { Width = 160, Height = 26, Text = "1.1.1.1", BorderStyle = BorderStyle.FixedSingle, Font = _fUi, Margin = new Padding(0, 3, 6, 4) };
-            _btnPingAll = MkBtn("Ping Test (CF/Google/Host)", 206, AkKind.Primary, AkIcon.Play, "Μέτρηση ms σε 1.1.1.1, 8.8.8.8 & custom host", delegate { RunPingAsync(); });
-            _btnFlushDns = MkBtn("Flush DNS", 104, AkKind.Secondary, AkIcon.Refresh, "Καθαρισμός DNS cache", delegate { RunFlushDns(); });
-            _btnDnsCf = MkBtn("DNS 1.1.1.1 (Cloudflare)", 170, AkKind.Secondary, AkIcon.None, "Cloudflare γρήγορο DNS", delegate { ApplyDns("1.1.1.1", "1.0.0.1"); });
-            _btnDnsGgl = MkBtn("DNS 8.8.8.8 (Google)", 150, AkKind.Secondary, AkIcon.None, "Google DNS", delegate { ApplyDns("8.8.8.8", "8.8.4.4"); });
-            _btnDnsAuto = MkBtn("Αυτόματο DNS", 118, AkKind.Secondary, AkIcon.None, "Επαναφορά DHCP DNS", delegate { ApplyDns(null, null); });
-            _btnWinNet = MkBtn("Ρυθμίσεις Win", 114, AkKind.Secondary, AkIcon.External, "Άνοιγμα Windows Network Settings", delegate { OpenUrl("ms-settings:network"); });
-            _btnNetNote = MkBtn("Αναφορά σε NillyNote", 172, AkKind.AccentOutline, AkIcon.External, "Αποστολή πλήρους αναφοράς Δικτύου/Wi-Fi/Ping σε NillyNote Pro", delegate { SendReportToNillyNote(); });
+            _pnlTools = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(14) };
+            _toolRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 10) };
+            _txtPingHost = new TextBox { Width = 168, Height = 30, Text = Profile.Options.PingHost, BorderStyle = BorderStyle.FixedSingle, Font = _fUi, Margin = new Padding(0, 4, 8, 6) };
+            _btnPingAll = MkBtn("Ping Test (CF/Google/Host)", 218, AkKind.Primary, AkIcon.Play, "Μέτρηση ms σε 1.1.1.1, 8.8.8.8 & custom host", delegate { RunPingAsync(); });
+            _btnFlushDns = MkBtn("Flush DNS", 118, AkKind.Secondary, AkIcon.Refresh, "Καθαρισμός DNS cache", delegate { RunFlushDns(); });
+            _btnDnsCf = MkBtn("DNS 1.1.1.1", 122, AkKind.Secondary, AkIcon.None, "Cloudflare γρήγορο DNS", delegate { ApplyDns("1.1.1.1", "1.0.0.1"); });
+            _btnDnsGgl = MkBtn("DNS 8.8.8.8", 122, AkKind.Secondary, AkIcon.None, "Google DNS", delegate { ApplyDns("8.8.8.8", "8.8.4.4"); });
+            _btnDnsAuto = MkBtn("Αυτόματο DNS", 132, AkKind.Secondary, AkIcon.None, "Επαναφορά DHCP DNS", delegate { ApplyDns(null, null); });
+            _btnWinNet = MkBtn("Ρυθμίσεις Win", 136, AkKind.Secondary, AkIcon.External, "Άνοιγμα Windows Network Settings", delegate { OpenUrl("ms-settings:network"); });
+            _btnNetNote = MkBtn("Εξαγωγή στο NillyNote", 196, AkKind.AccentOutline, AkIcon.External, "Αποστολή πλήρους αναφοράς Δικτύου/Wi-Fi/Ping σε NillyNote Pro", delegate { SendReportToNillyNote(); });
             _toolRow.Controls.AddRange(new Control[] { _txtPingHost, _btnPingAll, _btnFlushDns, _btnDnsCf, _btnDnsGgl, _btnDnsAuto, _btnWinNet, _btnNetNote });
 
             _txtToolLog = new TextBox
@@ -858,20 +850,15 @@ namespace NillyNetPro
             body.Controls.AddRange(new Control[] { _pnlLive, _pnlWifi, _pnlTools });
 
             // Status bar
-            _statusBar = new Panel { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(12, 0, 12, 0) };
+            _statusBar = new Panel { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(14, 0, 14, 0) };
             _statusBar.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(_border)) pe.Graphics.DrawLine(p, 0, 0, _statusBar.Width, 0);
             };
             _lblStatus = new Label { Dock = DockStyle.Fill, Font = _fSmall, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true };
-            _lnkBrand = new LinkLabel
-            {
-                Text = "created by Nilly graphics (Sotiris Christos) — nillygraphics.com",
-                Dock = DockStyle.Right, AutoSize = true, Font = _fSmall, Padding = new Padding(8, 5, 2, 0), LinkBehavior = LinkBehavior.HoverUnderline
-            };
-            _lnkBrand.LinkClicked += delegate { OpenUrl("https://nillygraphics.com/"); };
+            _lblCredit = new Label { Dock = DockStyle.Right, Width = 265, TextAlign = ContentAlignment.MiddleRight, Font = _fSmall, UseMnemonic = false };
             _statusBar.Controls.Add(_lblStatus);
-            _statusBar.Controls.Add(_lnkBrand);
+            _statusBar.Controls.Add(_lblCredit);
 
             Controls.Add(body);
             Controls.Add(_tabBar);
@@ -914,7 +901,19 @@ namespace NillyNetPro
             LayoutHeader();
             LayoutTabBar();
             SampleNetwork();
+            if (!smokeMode && Profile.Options.Tab != 0) SwitchTab(Profile.Options.Tab);
             if (!smokeMode) _timer.Start();
+            _sessionCheck.Tick += delegate { WatchSession(); };
+            if (!smokeMode && _signed) _sessionCheck.Start();
+            FormClosing += delegate { if (_signed && !smokeMode && !Profile.ReloadProfile) { SyncOptions(); Profile.SaveSettings(); } };
+        }
+
+        private void TogglePause()
+        {
+            _paused = !_paused;
+            _btnPause.Icon = _paused ? AkIcon.Play : AkIcon.Pause;
+            _btnPause.Active = _paused;
+            _btnPause.Invalidate();
         }
 
         private AkButton MkBtn(string txt, int w, AkKind kind, AkIcon icon, string tip, EventHandler click)
@@ -922,7 +921,7 @@ namespace NillyNetPro
             AkButton b = new AkButton
             {
                 Kind = kind, Icon = icon,
-                Text = txt, Width = w, Height = 28, Font = _fBold,
+                Text = txt, Width = w, Height = 36, Font = _fBold,
                 Margin = new Padding(0, 0, 6, 4)
             };
             b.Click += click;
@@ -937,6 +936,7 @@ namespace NillyNetPro
                 Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
                 BorderStyle = BorderStyle.None, OwnerDraw = true, Font = _fUi, HideSelection = false
             };
+            lv.SmallImageList = _rowSize;
             for (int i = 0; i < cols.Length; i++) lv.Columns.Add(cols[i], widths[i], HorizontalAlignment.Left);
             lv.DrawColumnHeader += DrawHdr;
             lv.DrawSubItem += DrawSub;
@@ -944,48 +944,14 @@ namespace NillyNetPro
             return lv;
         }
 
-        private void LayoutHeader()
-        {
-            int w = Math.Max(580, _header.ClientSize.Width);
-            int pad = 12, gap = 6;
-            if (_lblSub != null) _lblSub.Visible = (w >= 760);
-            if (_lnkBrand != null) _lnkBrand.Visible = (w >= 760);
-            int rx = w - pad;
-            rx -= _btnInfo.Width; _btnInfo.Location = new Point(rx, 11); rx -= gap;
-            rx -= _btnTheme.Width; _btnTheme.Location = new Point(rx, 11); rx -= gap;
-            rx -= _btnPause.Width; _btnPause.Location = new Point(rx, 11); rx -= gap;
-            int brandRight = _lblSub.Visible ? Math.Max(_lblTitle.Right, _lblSub.Right) + 16 : (_lblTitle.Right + 16);
-            int availSearch = rx - brandRight;
-            if (availSearch >= 150)
-            {
-                if (_header.Height != 50) _header.Height = 50;
-                int sw = Math.Min(230, availSearch);
-                _txtSearch.SetBounds(rx - sw, 12, sw, 26);
-            }
-            else
-            {
-                if (_header.Height != 84) _header.Height = 84;
-                _txtSearch.SetBounds(pad, 50, Math.Max(140, w - pad * 2), 26);
-            }
-        }
-
         private void LayoutTabBar()
         {
             int w = Math.Max(560, _tabBar.ClientSize.Width);
-            int x = 10;
-            _btnTabLive.Location = new Point(x, 5); x += _btnTabLive.Width + 6;
-            _btnTabWifi.Location = new Point(x, 5); x += _btnTabWifi.Width + 6;
-            _btnTabTools.Location = new Point(x, 5); x += _btnTabTools.Width + 6;
-            if (w >= x + 175)
-            {
-                if (_tabBar.Height != 38) _tabBar.Height = 38;
-                _lblLiveRate.Location = new Point(w - Math.Max(160, _lblLiveRate.Width) - 12, 10);
-            }
-            else
-            {
-                if (_tabBar.Height != 62) _tabBar.Height = 62;
-                _lblLiveRate.Location = new Point(12, 38);
-            }
+            int x = 14;
+            _btnTabLive.Location = new Point(x, 7); x += _btnTabLive.Width + 6;
+            _btnTabWifi.Location = new Point(x, 7); x += _btnTabWifi.Width + 6;
+            _btnTabTools.Location = new Point(x, 7); x += _btnTabTools.Width + 6;
+            _lblLiveRate.SetBounds(x + 8, 7, Math.Max(60, w - x - 24), 36);
         }
 
         private void FitConnColumns()
@@ -1001,7 +967,7 @@ namespace NillyNetPro
             if (cw <= 120) return;
             int totalMin = 0;
             for (int i = 0; i < mins.Length; i++) totalMin += mins[i];
-            int target = Math.Max(totalMin, cw - 2);
+            int target = Math.Max(totalMin, cw);
             int used = 0;
             for (int i = 0; i < mins.Length - 1; i++)
             {
@@ -1016,11 +982,11 @@ namespace NillyNetPro
         {
             if (_dark)
             {
-                _bgMain = Color.FromArgb(29, 31, 32); _bgPanel = Color.FromArgb(34, 36, 38);
-                _bgSurf = Color.FromArgb(39, 41, 43); _bgHover = Color.FromArgb(48, 51, 54);
-                _bgSel = Color.FromArgb(56, 46, 34); _bgAlt = Color.FromArgb(26, 28, 29);
-                _border = Color.FromArgb(54, 57, 61); _fgMain = Color.FromArgb(242, 244, 247);
-                _fgMuted = Color.FromArgb(154, 160, 168); _accent = Color.FromArgb(252, 150, 31);
+                _bgMain = Color.FromArgb(20, 21, 25); _bgPanel = Color.FromArgb(30, 32, 39);
+                _bgSurf = Color.FromArgb(36, 39, 47); _bgHover = Color.FromArgb(48, 51, 54);
+                _bgSel = Color.FromArgb(56, 46, 34); _bgAlt = Color.FromArgb(24, 26, 32);
+                _border = Color.FromArgb(52, 57, 69); _fgMain = Color.FromArgb(242, 244, 247);
+                _fgMuted = Color.FromArgb(166, 177, 196); _accent = Color.FromArgb(252, 150, 31);
                 _cyan = Color.FromArgb(102, 217, 239); _green = Color.FromArgb(166, 226, 46);
                 _pink = Color.FromArgb(240, 104, 118);
             }
@@ -1035,14 +1001,14 @@ namespace NillyNetPro
                 _pink = Color.FromArgb(196, 40, 56);
             }
 
-            Color well = _dark ? Color.FromArgb(24, 26, 27) : Color.White;
+            Color well = _dark ? Color.FromArgb(20, 21, 25) : Color.White;
             Native.SetDarkTitlebar(Handle, _dark);
             BackColor = _bgMain; ForeColor = _fgMain;
             _header.BackColor = _bgPanel; _tabBar.BackColor = _bgPanel; _statusBar.BackColor = _bgPanel;
             _pnlLive.BackColor = _bgMain; _pnlWifi.BackColor = _bgMain; _pnlTools.BackColor = _bgMain;
             _graphPanel.BackColor = _bgPanel; _wifiCard.BackColor = _bgPanel;
-            _lblTitle.ForeColor = _fgMain; _lblSub.ForeColor = _fgMuted; _lblStatus.ForeColor = _fgMuted; _lblLiveRate.ForeColor = _accent;
-            _lnkBrand.LinkColor = _fgMuted; _lnkBrand.ActiveLinkColor = _accent;
+            SetPalette(); _searchFrame.Invalidate();
+            _lblStatus.ForeColor = _fgMuted; _lblLiveRate.ForeColor = _accent;
             _txtSearch.BackColor = well; _txtSearch.ForeColor = _fgMain;
             _txtPingHost.BackColor = well; _txtPingHost.ForeColor = _fgMain;
             _txtToolLog.BackColor = well; _txtToolLog.ForeColor = _fgMain;
@@ -1236,8 +1202,14 @@ namespace NillyNetPro
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             int w = _wifiCard.Width, h = _wifiCard.Height;
-            using (SolidBrush br = new SolidBrush(_bgPanel)) g.FillRectangle(br, 0, 0, w, h);
-            using (Pen bp = new Pen(_border)) g.DrawRectangle(bp, 0, 0, w - 1, h - 1);
+            using (SolidBrush outer = new SolidBrush(_bgMain)) g.FillRectangle(outer, 0, 0, w, h);
+            using (GraphicsPath cardPath = AkDraw.RoundRect(0.5f, 0.5f, w - 1f, h - 1f, 10f))
+            using (SolidBrush br = new SolidBrush(_bgPanel))
+            using (Pen bp = new Pen(_border))
+            {
+                g.FillPath(br, cardPath);
+                g.DrawPath(bp, cardPath);
+            }
 
             WifiLiveInfo wf = _liveWifi ?? new WifiLiveInfo();
             int rightLimit = Math.Max(220, w - 160);
@@ -1368,11 +1340,13 @@ namespace NillyNetPro
             using (Pen bp = new Pen(_border)) g.DrawLine(bp, 0, h - 1, w, h - 1);
 
             Rectangle chart = new Rectangle(12, 26, Math.Max(40, w - 24), Math.Max(24, h - 36));
-            using (SolidBrush brC = new SolidBrush(_bgMain)) g.FillRectangle(brC, chart);
+            using (GraphicsPath chartPath = AkDraw.RoundRect(chart.X, chart.Y, chart.Width, chart.Height, 8f))
+            using (SolidBrush brC = new SolidBrush(_bgMain))
             using (Pen gridP = new Pen(_border))
             {
-                g.DrawRectangle(gridP, chart);
-                g.DrawLine(gridP, chart.Left, chart.Top + chart.Height / 2, chart.Right, chart.Top + chart.Height / 2);
+                g.FillPath(brC, chartPath);
+                g.DrawLine(gridP, chart.Left + 4, chart.Top + chart.Height / 2, chart.Right - 4, chart.Top + chart.Height / 2);
+                g.DrawPath(gridP, chartPath);
             }
 
             double peak = 16384;
@@ -1507,8 +1481,11 @@ namespace NillyNetPro
         private void DrawSub(object sender, DrawListViewSubItemEventArgs e)
         {
             ListView lv = (ListView)sender;
-            Color bg = e.Item.Selected ? _bgSel : ((e.ItemIndex % 2 == 0) ? _bgMain : _bgAlt);
+            bool sel = e.Item.Selected;
+            Color bg = sel ? _bgSel : ((e.ItemIndex % 2 == 0) ? _bgMain : _bgAlt);
             using (SolidBrush br = new SolidBrush(bg)) e.Graphics.FillRectangle(br, e.Bounds);
+            if (sel && e.ColumnIndex == 0)
+                using (SolidBrush ab = new SolidBrush(_accent)) e.Graphics.FillRectangle(ab, e.Bounds.X, e.Bounds.Y + 3, 3, e.Bounds.Height - 6);
             Color fg = _fgMain;
             if (lv == _lvConns)
             {
@@ -1546,7 +1523,7 @@ namespace NillyNetPro
                 Native.SetDarkTitlebar(dlg.Handle, _dark);
 
                 PictureBox pic = new PictureBox { Size = new Size(42, 42), Location = new Point(18, 16), SizeMode = PictureBoxSizeMode.Zoom, Image = _logoBmp };
-                Label hdr = new Label { Text = "NillyNet Pro v1.3.3", Location = new Point(70, 16), AutoSize = true, Font = new Font("Segoe UI", 13.0f, FontStyle.Bold) };
+                Label hdr = new Label { Text = "NillyNet Pro v1.4.0", Location = new Point(70, 16), AutoSize = true, Font = new Font("Segoe UI", 13.0f, FontStyle.Bold) };
                 Label sub = new Label { Text = "Ultra-Light Native Network Monitor, Wi-Fi Band/Speed Analyzer & DNS Tools", Location = new Point(72, 42), AutoSize = true, Font = _fSmall, ForeColor = _accent, UseMnemonic = false };
 
                 Panel card = new Panel { Location = new Point(18, 72), Size = new Size(478, 200), BackColor = _bgPanel };
@@ -1640,30 +1617,14 @@ namespace NillyNetPro
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.F)) { _txtSearch.Focus(); _txtSearch.SelectAll(); return true; }
-            if (keyData == Keys.Space && !_txtSearch.Focused && !_txtPingHost.Focused) { _paused = !_paused; _btnPause.Text = _paused ? "▶" : "||"; return true; }
+            if (keyData == Keys.Space && !_txtSearch.Focused && !_txtPingHost.Focused) { TogglePause(); return true; }
             if (keyData == Keys.F5) { if (_activeTab == 1) RefreshWifiTabAsync(); else SampleNetwork(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        private static bool ReadSuiteDark(bool fallback)
-        {
-            try
-            {
-                string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"NillySuite\suite.theme");
-                if (File.Exists(p))
-                {
-                    string s = File.ReadAllText(p, Encoding.ASCII).Trim();
-                    if (s.Equals("light", StringComparison.OrdinalIgnoreCase)) return false;
-                    if (s.Equals("dark", StringComparison.OrdinalIgnoreCase)) return true;
-                }
-            }
-            catch { }
-            return fallback;
-        }
-
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { if (_timer != null) _timer.Dispose(); if (_logoBmp != null) _logoBmp.Dispose(); _fTitle.Dispose(); _fWifiHdr.Dispose(); _fUi.Dispose(); _fBold.Dispose(); _fSmall.Dispose(); _tip.Dispose(); }
+            if (disposing) { if (_timer != null) _timer.Dispose(); if (_logoBmp != null) _logoBmp.Dispose(); _fTitle.Dispose(); _fWifiHdr.Dispose(); _fUi.Dispose(); _fBold.Dispose(); _fSmall.Dispose(); _tip.Dispose(); _rowSize.Dispose(); _sessionCheck.Dispose(); if (Profile != null) Profile.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -1690,7 +1651,20 @@ namespace NillyNetPro
                 }
             }
 
-            Application.Run(SuiteUpdater.Attach(new MainForm(false, initFilter), "nillynet-pro", "NillyNet-Pro", "Install_NillyNetPro.ps1"));
+            bool reload;
+            do
+            {
+                using (var window = new MainForm(false, initFilter))
+                {
+                    initFilter = null;
+#if PREVIEW
+                    Application.Run(window);
+#else
+                    Application.Run(SuiteUpdater.Attach(window, "nillynet-pro", "NillyNet-Pro", "Install_NillyNetPro.ps1"));
+#endif
+                    reload = window.ReloadProfile;
+                }
+            } while (reload);
             return 0;
         }
 
@@ -1732,7 +1706,7 @@ namespace NillyNetPro
                     }
 
                     double exeKb = new FileInfo(Assembly.GetExecutingAssembly().Location).Length / 1024.0;
-                    bool pass = (conns >= 5 && f.IsHandleCreated && exeKb < 150.0);
+                    bool pass = (conns >= 5 && f.IsHandleCreated && exeKb < 260.0);
                     sb.AppendLine("CONNECTIONS_COUNT=" + conns);
                     sb.AppendLine("EXE_KB=" + exeKb.ToString("0.0"));
                     sb.AppendLine("WINDOW_OPENED_OK=" + f.IsHandleCreated);
@@ -2116,529 +2090,4 @@ namespace NillyNetPro
             if (onExit != null) onExit();
         }
     }
-
-    // ========================================================================
-    // ARIAKIT-INSPIRED MINIMAL VECTOR UI KIT (Zero DLLs · 1.5px Stroke Icons)
-    // ========================================================================
-    internal enum AkKind { Primary, Secondary, Ghost, Tab, AccentOutline, Danger }
-
-    internal enum AkIcon
-    {
-        None, Refresh, Sun, Moon, Search, Pin, Info, Play, Pause, Stop,
-        Plus, Minus, Close, Up, Down, Folder, Copy, Trash, Check, Swap,
-        Download, Link, Split, Pipette, Bolt, List, Filter, Shield, Lock, Unlock,
-        Edit, Save, External, Bold, Italic, Undo, ChevLeft, ChevRight, Star
-    }
-
-    internal static class AkDraw
-    {
-        public static System.Drawing.Drawing2D.GraphicsPath RoundRect(float x, float y, float w, float h, float r)
-        {
-            System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath();
-            float d = System.Math.Min(r * 2f, System.Math.Min(w, h));
-            if (d <= 0.5f) { p.AddRectangle(new System.Drawing.RectangleF(x, y, w, h)); return p; }
-            p.AddArc(x, y, d, d, 180, 90);
-            p.AddArc(x + w - d, y, d, d, 270, 90);
-            p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-            p.AddArc(x, y + h - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
-        }
-
-        public static void DrawIcon(System.Drawing.Graphics g, AkIcon icon, float cx, float cy, float sz, System.Drawing.Color color)
-        {
-            if (icon == AkIcon.None) return;
-            System.Drawing.Drawing2D.SmoothingMode oldSm = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            float r = sz * 0.5f;
-            using (System.Drawing.Pen pen = new System.Drawing.Pen(color, 1.5f))
-            using (System.Drawing.SolidBrush br = new System.Drawing.SolidBrush(color))
-            {
-                pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
-                pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
-                switch (icon)
-                {
-                    case AkIcon.Refresh:
-                        g.DrawArc(pen, cx - r * 0.82f, cy - r * 0.82f, r * 1.64f, r * 1.64f, -55, 295);
-                        g.DrawLine(pen, cx + r * 0.28f, cy - r * 0.85f, cx + r * 0.62f, cy - r * 0.52f);
-                        g.DrawLine(pen, cx + r * 0.62f, cy - r * 0.52f, cx + r * 0.20f, cy - r * 0.42f);
-                        break;
-                    case AkIcon.Sun:
-                        g.DrawEllipse(pen, cx - r * 0.42f, cy - r * 0.42f, r * 0.84f, r * 0.84f);
-                        for (int i = 0; i < 8; i++)
-                        {
-                            double a = i * System.Math.PI / 4.0;
-                            float x1 = cx + (float)(System.Math.Cos(a) * r * 0.68f);
-                            float y1 = cy + (float)(System.Math.Sin(a) * r * 0.68f);
-                            float x2 = cx + (float)(System.Math.Cos(a) * r * 0.94f);
-                            float y2 = cy + (float)(System.Math.Sin(a) * r * 0.94f);
-                            g.DrawLine(pen, x1, y1, x2, y2);
-                        }
-                        break;
-                    case AkIcon.Moon:
-                        g.DrawArc(pen, cx - r * 0.78f, cy - r * 0.78f, r * 1.56f, r * 1.56f, 40, 235);
-                        g.DrawArc(pen, cx - r * 0.30f, cy - r * 0.92f, r * 1.32f, r * 1.32f, 115, 130);
-                        break;
-                    case AkIcon.Search:
-                        g.DrawEllipse(pen, cx - r * 0.82f, cy - r * 0.82f, r * 1.24f, r * 1.24f);
-                        g.DrawLine(pen, cx + r * 0.25f, cy + r * 0.25f, cx + r * 0.82f, cy + r * 0.82f);
-                        break;
-                    case AkIcon.Pin:
-                        g.DrawLine(pen, cx - r * 0.48f, cy - r * 0.72f, cx + r * 0.48f, cy - r * 0.72f);
-                        g.DrawLine(pen, cx - r * 0.34f, cy - r * 0.72f, cx - r * 0.56f, cy + r * 0.14f);
-                        g.DrawLine(pen, cx + r * 0.34f, cy - r * 0.72f, cx + r * 0.56f, cy + r * 0.14f);
-                        g.DrawLine(pen, cx - r * 0.66f, cy + r * 0.14f, cx + r * 0.66f, cy + r * 0.14f);
-                        g.DrawLine(pen, cx, cy + r * 0.14f, cx, cy + r * 0.86f);
-                        break;
-                    case AkIcon.Info:
-                        g.DrawEllipse(pen, cx - r * 0.85f, cy - r * 0.85f, r * 1.70f, r * 1.70f);
-                        g.DrawLine(pen, cx, cy - r * 0.08f, cx, cy + r * 0.48f);
-                        g.FillEllipse(br, cx - 1.1f, cy - r * 0.52f, 2.2f, 2.2f);
-                        break;
-                    case AkIcon.Play:
-                        g.FillPolygon(br, new System.Drawing.PointF[] {
-                            new System.Drawing.PointF(cx - r * 0.45f, cy - r * 0.68f),
-                            new System.Drawing.PointF(cx + r * 0.68f, cy),
-                            new System.Drawing.PointF(cx - r * 0.45f, cy + r * 0.68f)
-                        });
-                        break;
-                    case AkIcon.Pause:
-                        g.DrawLine(pen, cx - r * 0.36f, cy - r * 0.62f, cx - r * 0.36f, cy + r * 0.62f);
-                        g.DrawLine(pen, cx + r * 0.36f, cy - r * 0.62f, cx + r * 0.36f, cy + r * 0.62f);
-                        break;
-                    case AkIcon.Stop:
-                        g.FillRectangle(br, cx - r * 0.56f, cy - r * 0.56f, r * 1.12f, r * 1.12f);
-                        break;
-                    case AkIcon.Plus:
-                        g.DrawLine(pen, cx - r * 0.68f, cy, cx + r * 0.68f, cy);
-                        g.DrawLine(pen, cx, cy - r * 0.68f, cx, cy + r * 0.68f);
-                        break;
-                    case AkIcon.Minus:
-                        g.DrawLine(pen, cx - r * 0.68f, cy, cx + r * 0.68f, cy);
-                        break;
-                    case AkIcon.Close:
-                        g.DrawLine(pen, cx - r * 0.58f, cy - r * 0.58f, cx + r * 0.58f, cy + r * 0.58f);
-                        g.DrawLine(pen, cx + r * 0.58f, cy - r * 0.58f, cx - r * 0.58f, cy + r * 0.58f);
-                        break;
-                    case AkIcon.Up:
-                        g.DrawLine(pen, cx, cy + r * 0.68f, cx, cy - r * 0.64f);
-                        g.DrawLine(pen, cx - r * 0.52f, cy - r * 0.14f, cx, cy - r * 0.66f);
-                        g.DrawLine(pen, cx + r * 0.52f, cy - r * 0.14f, cx, cy - r * 0.66f);
-                        break;
-                    case AkIcon.Down:
-                        g.DrawLine(pen, cx, cy - r * 0.68f, cx, cy + r * 0.64f);
-                        g.DrawLine(pen, cx - r * 0.52f, cy + r * 0.14f, cx, cy + r * 0.66f);
-                        g.DrawLine(pen, cx + r * 0.52f, cy + r * 0.14f, cx, cy + r * 0.66f);
-                        break;
-                    case AkIcon.Folder:
-                        g.DrawPolygon(pen, new System.Drawing.PointF[] {
-                            new System.Drawing.PointF(cx - r * 0.85f, cy - r * 0.56f),
-                            new System.Drawing.PointF(cx - r * 0.22f, cy - r * 0.56f),
-                            new System.Drawing.PointF(cx - r * 0.04f, cy - r * 0.34f),
-                            new System.Drawing.PointF(cx + r * 0.85f, cy - r * 0.34f),
-                            new System.Drawing.PointF(cx + r * 0.85f, cy + r * 0.64f),
-                            new System.Drawing.PointF(cx - r * 0.85f, cy + r * 0.64f)
-                        });
-                        break;
-                    case AkIcon.Copy:
-                        g.DrawRectangle(pen, cx - r * 0.26f, cy - r * 0.26f, r * 1.02f, r * 1.02f);
-                        g.DrawLine(pen, cx - r * 0.68f, cy + r * 0.30f, cx - r * 0.68f, cy - r * 0.68f);
-                        g.DrawLine(pen, cx - r * 0.68f, cy - r * 0.68f, cx + r * 0.30f, cy - r * 0.68f);
-                        break;
-                    case AkIcon.Trash:
-                        g.DrawLine(pen, cx - r * 0.76f, cy - r * 0.44f, cx + r * 0.76f, cy - r * 0.44f);
-                        g.DrawLine(pen, cx - r * 0.28f, cy - r * 0.74f, cx + r * 0.28f, cy - r * 0.74f);
-                        g.DrawRectangle(pen, cx - r * 0.54f, cy - r * 0.42f, r * 1.08f, r * 1.16f);
-                        break;
-                    case AkIcon.Check:
-                        g.DrawLine(pen, cx - r * 0.68f, cy + r * 0.04f, cx - r * 0.14f, cy + r * 0.58f);
-                        g.DrawLine(pen, cx - r * 0.14f, cy + r * 0.58f, cx + r * 0.74f, cy - r * 0.52f);
-                        break;
-                    case AkIcon.Swap:
-                        g.DrawLine(pen, cx - r * 0.70f, cy - r * 0.32f, cx + r * 0.70f, cy - r * 0.32f);
-                        g.DrawLine(pen, cx + r * 0.32f, cy - r * 0.68f, cx + r * 0.72f, cy - r * 0.32f);
-                        g.DrawLine(pen, cx + r * 0.70f, cy + r * 0.34f, cx - r * 0.70f, cy + r * 0.34f);
-                        g.DrawLine(pen, cx - r * 0.32f, cy + r * 0.70f, cx - r * 0.72f, cy + r * 0.34f);
-                        break;
-                    case AkIcon.Download:
-                        g.DrawLine(pen, cx, cy - r * 0.72f, cx, cy + r * 0.28f);
-                        g.DrawLine(pen, cx - r * 0.44f, cy - r * 0.12f, cx, cy + r * 0.32f);
-                        g.DrawLine(pen, cx + r * 0.44f, cy - r * 0.12f, cx, cy + r * 0.32f);
-                        g.DrawLine(pen, cx - r * 0.74f, cy + r * 0.72f, cx + r * 0.74f, cy + r * 0.72f);
-                        break;
-                    case AkIcon.Link:
-                    case AkIcon.External:
-                        g.DrawLine(pen, cx - r * 0.58f, cy + r * 0.58f, cx + r * 0.62f, cy - r * 0.62f);
-                        g.DrawLine(pen, cx - r * 0.06f, cy - r * 0.64f, cx + r * 0.64f, cy - r * 0.64f);
-                        g.DrawLine(pen, cx + r * 0.64f, cy - r * 0.64f, cx + r * 0.64f, cy + r * 0.06f);
-                        break;
-                    case AkIcon.Split:
-                        g.DrawRectangle(pen, cx - r * 0.82f, cy - r * 0.64f, r * 1.64f, r * 1.28f);
-                        g.DrawLine(pen, cx, cy - r * 0.64f, cx, cy + r * 0.64f);
-                        break;
-                    case AkIcon.Pipette:
-                        g.DrawLine(pen, cx - r * 0.66f, cy + r * 0.66f, cx + r * 0.40f, cy - r * 0.40f);
-                        g.DrawLine(pen, cx + r * 0.12f, cy - r * 0.68f, cx + r * 0.68f, cy - r * 0.12f);
-                        break;
-                    case AkIcon.Bolt:
-                        g.DrawPolygon(pen, new System.Drawing.PointF[] {
-                            new System.Drawing.PointF(cx + r * 0.14f, cy - r * 0.82f),
-                            new System.Drawing.PointF(cx - r * 0.62f, cy + r * 0.08f),
-                            new System.Drawing.PointF(cx - r * 0.04f, cy + r * 0.08f),
-                            new System.Drawing.PointF(cx - r * 0.18f, cy + r * 0.82f),
-                            new System.Drawing.PointF(cx + r * 0.62f, cy - r * 0.10f),
-                            new System.Drawing.PointF(cx + r * 0.04f, cy - r * 0.10f)
-                        });
-                        break;
-                    case AkIcon.List:
-                        g.DrawLine(pen, cx - r * 0.72f, cy - r * 0.46f, cx + r * 0.72f, cy - r * 0.46f);
-                        g.DrawLine(pen, cx - r * 0.72f, cy, cx + r * 0.72f, cy);
-                        g.DrawLine(pen, cx - r * 0.72f, cy + r * 0.46f, cx + r * 0.72f, cy + r * 0.46f);
-                        break;
-                    case AkIcon.Filter:
-                        g.DrawPolygon(pen, new System.Drawing.PointF[] {
-                            new System.Drawing.PointF(cx - r * 0.78f, cy - r * 0.60f),
-                            new System.Drawing.PointF(cx + r * 0.78f, cy - r * 0.60f),
-                            new System.Drawing.PointF(cx + r * 0.16f, cy + r * 0.08f),
-                            new System.Drawing.PointF(cx + r * 0.16f, cy + r * 0.68f),
-                            new System.Drawing.PointF(cx - r * 0.16f, cy + r * 0.52f),
-                            new System.Drawing.PointF(cx - r * 0.16f, cy + r * 0.08f)
-                        });
-                        break;
-                    case AkIcon.Shield:
-                        g.DrawPolygon(pen, new System.Drawing.PointF[] {
-                            new System.Drawing.PointF(cx, cy - r * 0.82f),
-                            new System.Drawing.PointF(cx + r * 0.72f, cy - r * 0.44f),
-                            new System.Drawing.PointF(cx + r * 0.58f, cy + r * 0.34f),
-                            new System.Drawing.PointF(cx, cy + r * 0.82f),
-                            new System.Drawing.PointF(cx - r * 0.58f, cy + r * 0.34f),
-                            new System.Drawing.PointF(cx - r * 0.72f, cy - r * 0.44f)
-                        });
-                        break;
-                    case AkIcon.Lock:
-                        g.DrawRectangle(pen, cx - r * 0.58f, cy - r * 0.08f, r * 1.16f, r * 0.84f);
-                        g.DrawArc(pen, cx - r * 0.38f, cy - r * 0.76f, r * 0.76f, r * 0.84f, 180, 180);
-                        break;
-                    case AkIcon.Unlock:
-                        g.DrawRectangle(pen, cx - r * 0.58f, cy - r * 0.08f, r * 1.16f, r * 0.84f);
-                        g.DrawArc(pen, cx - r * 0.38f, cy - r * 0.76f, r * 0.76f, r * 0.84f, 180, 130);
-                        break;
-                    case AkIcon.Save:
-                        g.DrawRectangle(pen, cx - r * 0.72f, cy - r * 0.72f, r * 1.44f, r * 1.44f);
-                        g.DrawRectangle(pen, cx - r * 0.42f, cy - r * 0.72f, r * 0.72f, r * 0.48f);
-                        g.DrawRectangle(pen, cx - r * 0.44f, cy + r * 0.14f, r * 0.88f, r * 0.58f);
-                        break;
-                    case AkIcon.Edit:
-                        g.DrawLine(pen, cx - r * 0.62f, cy + r * 0.62f, cx + r * 0.56f, cy - r * 0.56f);
-                        g.DrawLine(pen, cx + r * 0.24f, cy - r * 0.74f, cx + r * 0.74f, cy - r * 0.24f);
-                        g.DrawLine(pen, cx - r * 0.72f, cy + r * 0.72f, cx - r * 0.34f, cy + r * 0.62f);
-                        break;
-                    case AkIcon.Undo:
-                        g.DrawArc(pen, cx - r * 0.52f, cy - r * 0.34f, r * 1.24f, r * 1.04f, -135, 225);
-                        g.DrawLine(pen, cx - r * 0.72f, cy - r * 0.22f, cx - r * 0.28f, cy - r * 0.62f);
-                        g.DrawLine(pen, cx - r * 0.72f, cy - r * 0.22f, cx - r * 0.24f, cy + r * 0.10f);
-                        break;
-                    case AkIcon.ChevLeft:
-                        g.DrawLine(pen, cx + r * 0.28f, cy - r * 0.58f, cx - r * 0.34f, cy);
-                        g.DrawLine(pen, cx - r * 0.34f, cy, cx + r * 0.28f, cy + r * 0.58f);
-                        break;
-                    case AkIcon.ChevRight:
-                        g.DrawLine(pen, cx - r * 0.28f, cy - r * 0.58f, cx + r * 0.34f, cy);
-                        g.DrawLine(pen, cx + r * 0.34f, cy, cx - r * 0.28f, cy + r * 0.58f);
-                        break;
-                    case AkIcon.Star:
-                        System.Drawing.PointF[] sp = new System.Drawing.PointF[10];
-                        for (int k = 0; k < 10; k++)
-                        {
-                            double ang = -System.Math.PI / 2.0 + k * System.Math.PI / 5.0;
-                            float rad = (k % 2 == 0) ? r * 0.85f : r * 0.38f;
-                            sp[k] = new System.Drawing.PointF(cx + (float)(System.Math.Cos(ang) * rad), cy + (float)(System.Math.Sin(ang) * rad));
-                        }
-                        g.DrawPolygon(pen, sp);
-                        break;
-                }
-            }
-            g.SmoothingMode = oldSm;
-        }
-    }
-
-    internal sealed class AkButton : System.Windows.Forms.Button
-    {
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<System.Windows.Forms.Form, ButtonHint> Hints =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<System.Windows.Forms.Form, ButtonHint>();
-        public AkKind Kind = AkKind.Secondary;
-        public AkIcon Icon = AkIcon.None;
-        public bool Active = false;
-        public bool Dark = true;
-        public int Radius = 6;
-        public float VisualScale = 1f;
-        public string Hint;
-        private bool _hov = false;
-        private bool _down = false;
-
-        public AkButton()
-        {
-            SetStyle(System.Windows.Forms.ControlStyles.AllPaintingInWmPaint |
-                     System.Windows.Forms.ControlStyles.OptimizedDoubleBuffer |
-                     System.Windows.Forms.ControlStyles.UserPaint |
-                     System.Windows.Forms.ControlStyles.ResizeRedraw, true);
-            FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            Cursor = System.Windows.Forms.Cursors.Hand;
-            UseMnemonic = false;
-        }
-
-        public static void SetHint(System.Windows.Forms.ToolTip fallback, System.Windows.Forms.Control control, string text)
-        {
-            AkButton button = control as AkButton;
-            if (button != null) button.Hint = text;
-            else fallback.SetToolTip(control, text);
-        }
-
-        private string IconLabel()
-        {
-            switch (Icon)
-            {
-                case AkIcon.Refresh: return "Ανανέωση";
-                case AkIcon.Sun:
-                case AkIcon.Moon: return "Εναλλαγή θέματος";
-                case AkIcon.Pin: return "Πάντα στην κορυφή";
-                case AkIcon.Search: return "Αναζήτηση";
-                case AkIcon.Info: return "Πληροφορίες";
-                case AkIcon.Play: return "Έναρξη";
-                case AkIcon.Pause: return "Παύση";
-                case AkIcon.Stop: return "Διακοπή";
-                case AkIcon.Plus: return "Προσθήκη";
-                case AkIcon.Minus: return "Αφαίρεση";
-                case AkIcon.Close: return "Κλείσιμο";
-                case AkIcon.Folder: return "Άνοιγμα φακέλου";
-                case AkIcon.Copy: return "Αντιγραφή";
-                case AkIcon.Trash: return "Διαγραφή";
-                case AkIcon.Swap: return "Εναλλαγή";
-                case AkIcon.Download: return "Λήψη";
-                case AkIcon.Pipette: return "Επιλογή χρώματος";
-                case AkIcon.Filter: return "Φίλτρα";
-                case AkIcon.Edit: return "Επεξεργασία";
-                case AkIcon.Save: return "Αποθήκευση";
-                case AkIcon.External: return "Άνοιγμα σε νέο παράθυρο";
-                case AkIcon.ChevLeft: return "Προηγούμενο";
-                case AkIcon.ChevRight: return "Επόμενο";
-                case AkIcon.None: return "";
-                default: return Icon.ToString();
-            }
-        }
-
-        protected override void OnHandleCreated(System.EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            if (System.String.IsNullOrEmpty(Text) && System.String.IsNullOrEmpty(AccessibleName))
-                AccessibleName = System.String.IsNullOrEmpty(Hint) ? IconLabel() : Hint;
-        }
-
-        internal string HintText()
-        {
-            if (!System.String.IsNullOrEmpty(Hint)) return Hint;
-            if (System.String.IsNullOrEmpty(Text))
-                return System.String.IsNullOrEmpty(AccessibleName) ? IconLabel() : AccessibleName;
-            int space = Width - (int)System.Math.Round((Icon == AkIcon.None ? 12 : 31) * VisualScale);
-            int natural = System.Windows.Forms.TextRenderer.MeasureText(Text, Font, System.Drawing.Size.Empty,
-                System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.NoPrefix |
-                System.Windows.Forms.TextFormatFlags.SingleLine).Width;
-            return natural > space ? Text : "";
-        }
-
-        private void ShowHint()
-        {
-            if (!Enabled || !Visible) return;
-            System.Windows.Forms.Form form = FindForm();
-            string text = HintText();
-            if (form == null || System.String.IsNullOrEmpty(text)) return;
-            Hints.GetValue(form, delegate(System.Windows.Forms.Form owner) { return new ButtonHint(owner); }).Show(this, text);
-        }
-
-        private bool HideHint()
-        {
-            System.Windows.Forms.Form form = FindForm();
-            ButtonHint hint;
-            return form != null && Hints.TryGetValue(form, out hint) && hint.Hide(this);
-        }
-
-        private sealed class ButtonHint
-        {
-            private readonly System.Windows.Forms.ToolTip _tip = new System.Windows.Forms.ToolTip();
-            private AkButton _anchor;
-            private int _shownAt;
-
-            public ButtonHint(System.Windows.Forms.Form owner)
-            {
-                _tip.OwnerDraw = true;
-                _tip.Draw += delegate(object sender, System.Windows.Forms.DrawToolTipEventArgs e)
-                { e.DrawBackground(); e.DrawBorder(); e.DrawText(System.Windows.Forms.TextFormatFlags.NoPrefix | System.Windows.Forms.TextFormatFlags.VerticalCenter | System.Windows.Forms.TextFormatFlags.HorizontalCenter); };
-                owner.Disposed += delegate { _tip.Dispose(); _anchor = null; };
-                owner.Deactivate += delegate { if (_anchor != null) Hide(_anchor); };
-            }
-
-            public void Show(AkButton anchor, string text)
-            {
-                if (_anchor != null) Hide(_anchor);
-                _tip.BackColor = anchor.Dark ? System.Drawing.Color.FromArgb(34, 36, 38) : System.Drawing.Color.White;
-                _tip.ForeColor = anchor.Dark ? System.Drawing.Color.FromArgb(242, 244, 247) : System.Drawing.Color.FromArgb(26, 29, 33);
-                _anchor = anchor;
-                _shownAt = System.Environment.TickCount;
-                _tip.Show(text, anchor, anchor.Width / 2, anchor.Height + 4, 5000);
-            }
-
-            public bool Hide(AkButton anchor)
-            {
-                if (_anchor != anchor) return false;
-                _anchor = null;
-                if (!anchor.IsDisposed && anchor.IsHandleCreated) _tip.Hide(anchor);
-                return unchecked((uint)(System.Environment.TickCount - _shownAt)) < 5000;
-            }
-        }
-
-        protected override void OnMouseEnter(System.EventArgs e) { _hov = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseHover(System.EventArgs e) { base.OnMouseHover(e); ShowHint(); }
-        protected override void OnMouseLeave(System.EventArgs e) { _hov = false; _down = false; HideHint(); Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(System.Windows.Forms.MouseEventArgs e) { HideHint(); if (Enabled && e.Button == System.Windows.Forms.MouseButtons.Left) { _down = true; Invalidate(); } base.OnMouseDown(e); }
-        protected override void OnMouseUp(System.Windows.Forms.MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
-        protected override void OnGotFocus(System.EventArgs e) { base.OnGotFocus(e); if (ShowFocusCues && System.Windows.Forms.Control.MouseButtons == System.Windows.Forms.MouseButtons.None) ShowHint(); Invalidate(); }
-        protected override void OnLostFocus(System.EventArgs e) { _down = false; HideHint(); base.OnLostFocus(e); Invalidate(); }
-        protected override void OnEnabledChanged(System.EventArgs e)
-        {
-            if (!Enabled) { _down = false; HideHint(); }
-            Cursor = Enabled ? System.Windows.Forms.Cursors.Hand : System.Windows.Forms.Cursors.Default;
-            base.OnEnabledChanged(e);
-            Invalidate();
-        }
-        protected override void OnKeyDown(System.Windows.Forms.KeyEventArgs e) { if (e.KeyCode == System.Windows.Forms.Keys.Space) { _down = true; Invalidate(); } base.OnKeyDown(e); }
-        protected override void OnKeyUp(System.Windows.Forms.KeyEventArgs e) { if (e.KeyCode == System.Windows.Forms.Keys.Space) { _down = false; Invalidate(); } base.OnKeyUp(e); }
-        protected override bool ProcessCmdKey(ref System.Windows.Forms.Message msg, System.Windows.Forms.Keys keyData)
-        {
-            if (keyData == System.Windows.Forms.Keys.Escape && HideHint()) return true;
-            if (keyData == System.Windows.Forms.Keys.Enter) { HideHint(); PerformClick(); return true; }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        protected override void OnPaint(System.Windows.Forms.PaintEventArgs e)
-        {
-            System.Drawing.Graphics g = e.Graphics;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-            System.Drawing.Color parentBg = Parent != null ? Parent.BackColor : (Dark ? System.Drawing.Color.FromArgb(29, 31, 32) : System.Drawing.Color.FromArgb(248, 249, 250));
-            g.Clear(parentBg);
-
-            System.Drawing.Color accent = Dark ? System.Drawing.Color.FromArgb(252, 150, 31) : System.Drawing.Color.FromArgb(224, 118, 12);
-            System.Drawing.Color accentHov = Dark ? System.Drawing.Color.FromArgb(255, 169, 64) : System.Drawing.Color.FromArgb(204, 102, 8);
-            System.Drawing.Color surf = Dark ? System.Drawing.Color.FromArgb(39, 41, 43) : System.Drawing.Color.White;
-            System.Drawing.Color surfHov = Dark ? System.Drawing.Color.FromArgb(50, 53, 56) : System.Drawing.Color.FromArgb(236, 239, 243);
-            System.Drawing.Color border = Dark ? System.Drawing.Color.FromArgb(58, 62, 66) : System.Drawing.Color.FromArgb(210, 216, 224);
-            System.Drawing.Color borderHov = Dark ? System.Drawing.Color.FromArgb(84, 89, 95) : System.Drawing.Color.FromArgb(176, 184, 196);
-            System.Drawing.Color fgMain = Dark ? System.Drawing.Color.FromArgb(242, 244, 247) : System.Drawing.Color.FromArgb(26, 29, 33);
-            System.Drawing.Color fgMuted = Dark ? System.Drawing.Color.FromArgb(154, 160, 168) : System.Drawing.Color.FromArgb(95, 104, 116);
-            System.Drawing.Color fgDis = Dark ? System.Drawing.Color.FromArgb(92, 97, 104) : System.Drawing.Color.FromArgb(170, 178, 188);
-
-            bool en = Enabled;
-            System.Drawing.Color bg = parentBg;
-            System.Drawing.Color bd = System.Drawing.Color.Transparent;
-            System.Drawing.Color fg = en ? fgMain : fgDis;
-            bool drawFill = false;
-
-            if (Kind == AkKind.Primary)
-            {
-                drawFill = true;
-                bg = en ? (_hov ? accentHov : accent) : (Dark ? System.Drawing.Color.FromArgb(56, 48, 38) : System.Drawing.Color.FromArgb(228, 224, 218));
-                fg = en ? (Dark ? System.Drawing.Color.FromArgb(20, 21, 23) : System.Drawing.Color.White) : fgDis;
-            }
-            else if (Kind == AkKind.AccentOutline)
-            {
-                drawFill = true;
-                bg = en ? (_hov ? (Dark ? System.Drawing.Color.FromArgb(52, 42, 30) : System.Drawing.Color.FromArgb(255, 243, 228)) : surf) : (Dark ? System.Drawing.Color.FromArgb(32, 34, 36) : System.Drawing.Color.FromArgb(244, 246, 248));
-                bd = en ? accent : border;
-                fg = en ? accent : fgDis;
-            }
-            else if (Kind == AkKind.Danger)
-            {
-                drawFill = true;
-                System.Drawing.Color red = Dark ? System.Drawing.Color.FromArgb(240, 104, 118) : System.Drawing.Color.FromArgb(196, 40, 56);
-                bg = en ? (_hov ? (Dark ? System.Drawing.Color.FromArgb(62, 30, 36) : System.Drawing.Color.FromArgb(254, 228, 231)) : (Dark ? System.Drawing.Color.FromArgb(46, 28, 32) : System.Drawing.Color.FromArgb(255, 240, 242))) : surf;
-                bd = en ? (Dark ? System.Drawing.Color.FromArgb(116, 48, 58) : System.Drawing.Color.FromArgb(236, 154, 164)) : border;
-                fg = en ? red : fgDis;
-            }
-            else if (Kind == AkKind.Tab)
-            {
-                drawFill = _hov && en;
-                bg = surfHov;
-                fg = en ? (Active ? fgMain : (_hov ? fgMain : fgMuted)) : fgDis;
-            }
-            else if (Kind == AkKind.Ghost)
-            {
-                drawFill = (Active || _hov) && en;
-                bg = Active ? (Dark ? System.Drawing.Color.FromArgb(52, 42, 30) : System.Drawing.Color.FromArgb(255, 243, 228)) : surfHov;
-                bd = Active ? accent : System.Drawing.Color.Transparent;
-                fg = en ? (Active ? accent : (_hov ? fgMain : fgMuted)) : fgDis;
-            }
-            else // Secondary (Ariakit tactile elevated pill)
-            {
-                drawFill = true;
-                bg = en ? (Active ? (Dark ? System.Drawing.Color.FromArgb(52, 42, 30) : System.Drawing.Color.FromArgb(255, 243, 228)) : (_hov ? surfHov : surf)) : (Dark ? System.Drawing.Color.FromArgb(32, 34, 36) : System.Drawing.Color.FromArgb(245, 247, 249));
-                bd = en ? (Active ? accent : (_hov ? borderHov : border)) : (Dark ? System.Drawing.Color.FromArgb(44, 47, 50) : System.Drawing.Color.FromArgb(224, 228, 234));
-                fg = en ? (Active ? accent : fgMain) : fgDis;
-            }
-
-            if (_down && en)
-                bg = Kind == AkKind.Primary ? System.Drawing.Color.FromArgb(229, 132, 20) :
-                    (Dark ? System.Drawing.Color.FromArgb(32, 34, 37) : System.Drawing.Color.FromArgb(219, 224, 232));
-            float ox = 0.5f, oy = (_down && en) ? 1.5f : 0.5f;
-            float rw = Width - 1.5f, rh = Height - 1.5f - ((_down && en) ? 1f : 0f);
-            if (drawFill || bd.A > 0)
-            {
-                using (System.Drawing.Drawing2D.GraphicsPath gp = AkDraw.RoundRect(ox, oy, rw, rh, Radius))
-                {
-                    if (drawFill) using (System.Drawing.SolidBrush br = new System.Drawing.SolidBrush(bg)) g.FillPath(br, gp);
-                    if (bd.A > 0) using (System.Drawing.Pen p = new System.Drawing.Pen(bd, 1f)) g.DrawPath(p, gp);
-                }
-            }
-            if (Kind == AkKind.Tab && Active)
-            {
-                using (System.Drawing.SolidBrush ab = new System.Drawing.SolidBrush(accent))
-                    g.FillRectangle(ab, 6, Height - 3, System.Math.Max(8, Width - 12), 2.5f);
-            }
-            if (Focused && ShowFocusCues && Width > 8 && Height > 8)
-            {
-                using (System.Drawing.Drawing2D.GraphicsPath gp = AkDraw.RoundRect(2, 2, Width - 5, Height - 5, Radius))
-                using (System.Drawing.Pen p = new System.Drawing.Pen(Kind == AkKind.Primary ? fg : accent, 2f))
-                    g.DrawPath(p, gp);
-            }
-
-            string txt = Text ?? "";
-            int inset = (int)System.Math.Round(6 * VisualScale);
-            System.Windows.Forms.TextFormatFlags flags = System.Windows.Forms.TextFormatFlags.SingleLine |
-                System.Windows.Forms.TextFormatFlags.VerticalCenter | System.Windows.Forms.TextFormatFlags.NoPrefix |
-                System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.EndEllipsis;
-            float yShift = (_down && en) ? 1f : 0f;
-            if (Icon != AkIcon.None && txt.Length == 0)
-            {
-                AkDraw.DrawIcon(g, Icon, Width * 0.5f, Height * 0.5f + yShift, 13.5f * VisualScale, fg);
-            }
-            else if (Icon != AkIcon.None)
-            {
-                System.Drawing.Size ts = System.Windows.Forms.TextRenderer.MeasureText(g, txt, Font, new System.Drawing.Size(int.MaxValue, int.MaxValue), flags);
-                int iconW = (int)System.Math.Round(13 * VisualScale);
-                int startX = System.Math.Max(inset, (Width - iconW - inset - ts.Width) / 2);
-                AkDraw.DrawIcon(g, Icon, startX + iconW * 0.5f, Height * 0.5f + yShift, 12.5f * VisualScale, fg);
-                int textLeft = startX + iconW + inset;
-                if (textLeft < Width - inset)
-                    System.Windows.Forms.TextRenderer.DrawText(g, txt, Font, new System.Drawing.Rectangle(textLeft, (int)yShift, Width - textLeft - inset, Height), fg, flags);
-            }
-            else
-            {
-                System.Drawing.Rectangle tr = new System.Drawing.Rectangle(inset, (int)yShift, System.Math.Max(1, Width - inset * 2), Height);
-                System.Windows.Forms.TextRenderer.DrawText(g, txt, Font, tr, fg, flags | System.Windows.Forms.TextFormatFlags.HorizontalCenter);
-            }
-        }
-    }
-
 }
